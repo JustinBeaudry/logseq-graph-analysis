@@ -17,7 +17,68 @@
   } from "./stores";
   import { setThemeColors } from "./settings/themes";
 
+  let backendStatus = "Checking...";
+  let magicLinkSuggestions: any[] = [];
+  let isIngesting = false;
+  let ragAnswer = "";
+
+  const checkBackend = async () => {
+    try {
+      const res = await fetch("http://localhost:8000/");
+      const data = await res.json();
+      if (data.message) backendStatus = "Connected";
+    } catch (e) {
+      backendStatus = "Disconnected";
+    }
+  };
+
+  const ingestGraph = async () => {
+    isIngesting = true;
+    try {
+      // In a real plugin, we would get the actual graph path from Logseq API
+      // For this prototype, we'll send a dummy path or just trigger the ingestion logic on backend if it had a default
+      // We will assume the backend can access the graph.
+      // For now, let's send a dummy path that the backend tests use, or a real path if we could get it.
+      const graphInfo = await logseq.App.getCurrentGraph();
+      const path = graphInfo?.path || "/path/to/graph";
+
+      const res = await fetch("http://localhost:8000/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ graph_path: path }),
+      });
+      const data = await res.json();
+      alert(`Ingestion Complete: ${data.message} (Nodes: ${data.stats?.nodes})`);
+    } catch (e) {
+      alert("Ingestion Failed: " + e);
+    } finally {
+      isIngesting = false;
+    }
+  };
+
+  const getMagicLinks = async () => {
+    // get current page
+    const page = await logseq.Editor.getCurrentPage();
+    if (!page) {
+       alert("Open a page first!");
+       return;
+    }
+
+    try {
+      const res = await fetch("http://localhost:8000/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ node_id: page.uuid }),
+      });
+      const data = await res.json();
+      magicLinkSuggestions = data.suggestions;
+    } catch (e) {
+      alert("Prediction Failed: " + e);
+    }
+  };
+
   onMount(async () => {
+    checkBackend();
     // do this first to avoid overwriting of filters
     if (logseq.settings) {
       if (logseq.settings.filters) {
@@ -191,7 +252,16 @@
 <svelte:window on:keydown={handleKeydown} on:keyup={handleKeyup} />
 
 <main>
-  <div class="flex flex-row justify-end pr-2">
+  <div class="flex flex-row justify-between pr-2 p-2 bg-gray-100 z-50">
+     <div class="flex items-center gap-2">
+        <span class="text-sm font-bold">Backend: {backendStatus}</span>
+        <button class="bg-blue-500 text-white px-2 py-1 rounded text-sm" on:click={ingestGraph} disabled={isIngesting}>
+            {isIngesting ? "Ingesting..." : "Ingest Graph"}
+        </button>
+        <button class="bg-purple-500 text-white px-2 py-1 rounded text-sm" on:click={getMagicLinks}>
+            Magic Links
+        </button>
+     </div>
     <button
       class="h-8 w-8 p-1 opacity-50 flex justify-center items-center bg-white border-0 hover:opacity-100 hover:bg-slate-100 rounded"
       on:click={handleCloseClick}
@@ -199,6 +269,22 @@
       <div class="i-mdi-close text-slate-600" />
     </button>
   </div>
+
+  {#if magicLinkSuggestions.length > 0}
+      <div class="absolute top-12 left-2 bg-white p-4 shadow-lg rounded z-50 max-w-sm border border-gray-200">
+          <h3 class="font-bold mb-2">Suggested Connections</h3>
+          <ul class="space-y-2">
+              {#each magicLinkSuggestions as suggestion}
+                  <li class="text-sm">
+                      <span class="font-semibold text-blue-600">[[{suggestion.target_id}]]</span>
+                      <div class="text-xs text-gray-500">{suggestion.reason} ({(suggestion.score * 100).toFixed(0)}%)</div>
+                  </li>
+              {/each}
+          </ul>
+          <button class="mt-2 text-xs text-gray-400 hover:text-gray-600" on:click={() => magicLinkSuggestions = []}>Close</button>
+      </div>
+  {/if}
+
   <Sigma on:nodeclick={handleNodeClick} size={$graph.size}>
     {@const graph = filteredGraph(
       $graph,
