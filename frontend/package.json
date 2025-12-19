@@ -1,5 +1,5 @@
 {
-  "name": "logseq-graph-analysis",
+  "name": "logseq-graph-intelligence",
   "version": "0.12.0",
   "type": "module",
   "main": "./dist/index.html",
